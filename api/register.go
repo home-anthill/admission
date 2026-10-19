@@ -55,7 +55,7 @@ type FeatureReq struct {
 type DeviceRegisterReq struct {
 	Mac          string       `json:"mac" validate:"required,mac"`
 	Manufacturer string       `json:"manufacturer" validate:"required,min=3,max=50"`
-	Model        string       `json:"model" validate:"required,min=3,max=20"`
+	Model        string       `json:"model" validate:"required,min=2,max=50"`
 	APIToken     string       `json:"apiToken" validate:"required,uuid4"`
 	Features     []FeatureReq `json:"features" validate:"required,max=16,dive"`
 }
