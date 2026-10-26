@@ -6,6 +6,11 @@
 
 - add device feature spec support
 - Added thermostat `mode` sensor feature
+- Added `temperatureStatus` sensor feature
+- Express MAC and printable-ASCII registration constraints with built-in field validation tags, matching api-server's field-validation style; document coordinated sensor-name contract updates with register.
+- Reject unsupported sensor names, non-colon/EUI-64 MAC addresses, and non-printable/non-ASCII model or manufacturer text before registration side effects, matching the downstream sensor service. Add request-validation and HTTP regression coverage, including mixed controller/sensor requests.
+- Uppercase validated MAC addresses before duplicate detection, downstream registration, storage, and response construction; cover mixed-case registration and duplicates.
+- Limit profiles to 100 registered devices with a preflight HTTP 409 and a transaction-local recheck that prevents concurrent registrations from exceeding the cap. Add boundary, no-downstream-call, and synchronized concurrency integration tests; document the relationship to online status bulk requests.
 
 ### Tests
 

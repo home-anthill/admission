@@ -11,6 +11,7 @@ import (
 // RegisterValidations registers API-specific custom validations.
 func RegisterValidations(validate *validator.Validate) {
 	validate.RegisterStructValidation(validateSpecReq, api.SpecReq{})
+	validate.RegisterStructValidation(validateFeatureReq, api.FeatureReq{})
 }
 
 func validateSpecReq(sl validator.StructLevel) {

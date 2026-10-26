@@ -1,0 +1,65 @@
+package validators
+
+import (
+	"admission/api"
+	"admission/models"
+	"strings"
+	"testing"
+
+	"github.com/go-playground/validator/v10"
+)
+
+func validRegisterRequest() api.DeviceRegisterReq {
+	return api.DeviceRegisterReq{
+		Mac: "aA:bb:CC:dd:EE:ff", Manufacturer: "Example Inc.", Model: "sensor-v1",
+		APIToken: "473a4861-632b-4915-b01e-cf1d418966c6",
+		Features: []api.FeatureReq{{Type: models.Sensor, Name: "temperature", Enable: true,
+			Order: 1, Unit: "°C", Spec: api.SpecReq{Format: models.Bool}}},
+	}
+}
+
+func TestRegistrationDownstreamRestrictions(t *testing.T) {
+	validate := validator.New()
+	RegisterValidations(validate)
+	tests := []struct {
+		name   string
+		change func(*api.DeviceRegisterReq)
+	}{
+		{"unknown sensor", func(r *api.DeviceRegisterReq) { r.Features[0].Name = "unknownSensor" }},
+		{"case sensitive sensor", func(r *api.DeviceRegisterReq) { r.Features[0].Name = "Temperature" }},
+		{"controller name on sensor", func(r *api.DeviceRegisterReq) { r.Features[0].Name = "setpoint" }},
+		{"hyphenated mac", func(r *api.DeviceRegisterReq) { r.Mac = "AA-BB-CC-DD-EE-FF" }},
+		{"eui64 mac", func(r *api.DeviceRegisterReq) { r.Mac = "AA:BB:CC:DD:EE:FF:00:11" }},
+		{"unicode model", func(r *api.DeviceRegisterReq) { r.Model = "Modèle" }},
+		{"unicode manufacturer", func(r *api.DeviceRegisterReq) { r.Manufacturer = "Société" }},
+		{"newline model", func(r *api.DeviceRegisterReq) { r.Model = "model\n" }},
+		{"tab manufacturer", func(r *api.DeviceRegisterReq) { r.Manufacturer = "maker\t" }},
+		{"delete character", func(r *api.DeviceRegisterReq) { r.Model = "model\x7f" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			request := validRegisterRequest()
+			tt.change(&request)
+			if err := validate.Struct(request); err == nil {
+				t.Fatal("input rejected by register must be rejected by admission")
+			}
+		})
+	}
+	for _, name := range strings.Fields("pm1 pm25 pm4 pm10 vocIndex noxIndex temperatureStatus temperature humidity light motion airquality airpressure iaq voc eco2 altitude co2 level ph online mode") {
+		t.Run("supported/"+name, func(t *testing.T) {
+			request := validRegisterRequest()
+			request.Features[0].Name = name
+			if err := validate.Struct(request); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	t.Run("controller names remain unrestricted", func(t *testing.T) {
+		request := validRegisterRequest()
+		request.Features[0].Type = models.Controller
+		request.Features[0].Name = "fanSpeed"
+		if err := validate.Struct(request); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

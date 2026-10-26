@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -40,8 +41,11 @@ var dbGithubUserTestmock = models.GitHub{
 
 type registerGrpcStub struct {
 	register.UnimplementedRegistrationServer
-	ctx    context.Context
-	logger *zap.SugaredLogger
+	ctx      context.Context
+	logger   *zap.SugaredLogger
+	calls    atomic.Int32
+	arrivals chan<- struct{}
+	barrier  <-chan struct{}
 }
 
 func newRegisterGrpc(ctx context.Context, logger *zap.SugaredLogger) *registerGrpcStub {
@@ -78,6 +82,15 @@ func validThermostatModeSpec() api.SpecReq {
 }
 
 func (handler *registerGrpcStub) Register(ctx context.Context, in *register.RegisterRequest) (*register.RegisterReply, error) {
+	handler.calls.Add(1)
+	if handler.arrivals != nil {
+		handler.arrivals <- struct{}{}
+		select {
+		case <-handler.barrier:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	fmt.Printf("register_test - Register - received = %#v\n", in)
 	return &register.RegisterReply{Status: strconv.FormatInt(http.StatusOK, 10), Message: "Inserted"}, nil
 }
@@ -90,6 +103,7 @@ var _ = Describe("Register", func() {
 	var collProfiles *mongo.Collection
 	var collDevices *mongo.Collection
 	var grpcMockServer *grpc.Server
+	var grpcStub *registerGrpcStub
 	var httpMockServer *httptest.Server
 	var oldGRPCURL string
 	var oldGRPCURLSet bool
@@ -149,8 +163,8 @@ var _ = Describe("Register", func() {
 
 		// --------- start a gRPC server ---------
 		grpcMockServer = grpc.NewServer()
-		registerGrpc := newRegisterGrpc(ctx, logger)
-		register.RegisterRegistrationServer(grpcMockServer, registerGrpc)
+		grpcStub = newRegisterGrpc(ctx, logger)
+		register.RegisterRegistrationServer(grpcMockServer, grpcStub)
 		logger.Infof("register_test - gRPC client listening at %s", grpcListener.Addr().String())
 		go func() {
 			defer GinkgoRecover()
@@ -167,6 +181,7 @@ var _ = Describe("Register", func() {
 		mux := http.NewServeMux()
 		mux.HandleFunc("/keepalive/", keepAliveHandler)
 		mux.HandleFunc("/sensors/register/temperature", registerHandler)
+		mux.HandleFunc("/sensors/register/temperatureStatus", registerHandler)
 		mux.HandleFunc("/sensors/register/humidity", registerHandler)
 		mux.HandleFunc("/sensors/register/light", registerHandler)
 		mux.HandleFunc("/sensors/register/motion", registerHandler)
@@ -203,7 +218,104 @@ var _ = Describe("Register", func() {
 	})
 
 	Describe("calling register api", func() {
+		Context("profile device limit", func() {
+			seedProfile := func(count int) {
+				seed := profile
+				seed.Devices = make([]bson.ObjectID, count)
+				for i := range seed.Devices {
+					seed.Devices[i] = bson.NewObjectID()
+				}
+				Expect(testutils.InsertOne(ctx, collProfiles, seed)).To(Succeed())
+			}
+			requestDevice := func(mac string) *httptest.ResponseRecorder {
+				payload := api.DeviceRegisterReq{
+					Mac: mac, Model: "model", Manufacturer: "maker", APIToken: profile.APIToken,
+					Features: []api.FeatureReq{{Type: models.Controller, Name: "on", Enable: true, Order: 1, Unit: "-", Spec: validBoolSpec()}},
+				}
+				body, err := json.Marshal(payload)
+				Expect(err).ToNot(HaveOccurred())
+				recorder := httptest.NewRecorder()
+				request := httptest.NewRequest(http.MethodPost, "/admission/register", bytes.NewReader(body))
+				request.Header.Set("Content-Type", "application/json")
+				router.ServeHTTP(recorder, request)
+				return recorder
+			}
+			It("rejects device 101 before downstream calls", func() {
+				seedProfile(api.MaxDevicesPerProfile)
+				response := requestDevice("AA:BB:CC:DD:EE:01")
+				Expect(response.Code).To(Equal(http.StatusConflict))
+				Expect(response.Body.String()).To(ContainSubstring(api.ErrDeviceLimitReached.Error()))
+				Expect(grpcStub.calls.Load()).To(BeZero())
+				count, err := collDevices.CountDocuments(ctx, bson.M{})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(count).To(BeZero())
+			})
+			It("admits device 100 and rejects the next device", func() {
+				seedProfile(api.MaxDevicesPerProfile - 1)
+				Expect(requestDevice("AA:BB:CC:DD:EE:01").Code).To(Equal(http.StatusOK))
+				Expect(requestDevice("AA:BB:CC:DD:EE:02").Code).To(Equal(http.StatusConflict))
+				var stored models.Profile
+				Expect(collProfiles.FindOne(ctx, bson.M{"_id": profile.ID}).Decode(&stored)).To(Succeed())
+				Expect(stored.Devices).To(HaveLen(api.MaxDevicesPerProfile))
+				Expect(grpcStub.calls.Load()).To(Equal(int32(1)))
+			})
+			It("keeps concurrent registrations within the device limit", func() {
+				seedProfile(api.MaxDevicesPerProfile - 1)
+				arrivals := make(chan struct{}, 2)
+				barrier := make(chan struct{})
+				grpcStub.arrivals = arrivals
+				grpcStub.barrier = barrier
+				responses := make(chan int, 2)
+				for _, mac := range []string{"AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02"} {
+					go func() { defer GinkgoRecover(); responses <- requestDevice(mac).Code }()
+				}
+				Eventually(arrivals, 3*time.Second).Should(Receive())
+				Eventually(arrivals, 3*time.Second).Should(Receive())
+				close(barrier)
+				codes := make([]int, 0, 2)
+				for range 2 {
+					var code int
+					Eventually(responses, 10*time.Second).Should(Receive(&code))
+					codes = append(codes, code)
+				}
+				Expect(codes).To(ConsistOf(http.StatusOK, http.StatusConflict))
+				var stored models.Profile
+				Expect(collProfiles.FindOne(ctx, bson.M{"_id": profile.ID}).Decode(&stored)).To(Succeed())
+				Expect(stored.Devices).To(HaveLen(api.MaxDevicesPerProfile))
+				count, err := collDevices.CountDocuments(ctx, bson.M{})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(count).To(Equal(int64(1)))
+			})
+		})
 		When("registering a new device", func() {
+			It("should uppercase MAC addresses before storage and duplicate detection", func() {
+				Expect(testutils.InsertOne(ctx, collProfiles, profile)).To(Succeed())
+				payload := api.DeviceRegisterReq{
+					Mac: "aA:bb:CC:dd:EE:ff", Manufacturer: "maker", Model: "model",
+					APIToken: profile.APIToken,
+					Features: []api.FeatureReq{{Type: models.Controller, Name: "on", Enable: true, Order: 1, Unit: "-", Spec: validBoolSpec()}},
+				}
+				for index, mac := range []string{payload.Mac, "aa:bb:cc:dd:ee:ff", "AA:BB:CC:DD:EE:FF"} {
+					payload.Mac = mac
+					body, err := json.Marshal(payload)
+					Expect(err).ToNot(HaveOccurred())
+					recorder := httptest.NewRecorder()
+					request := httptest.NewRequest(http.MethodPost, "/admission/register", bytes.NewReader(body))
+					request.Header.Set("Content-Type", "application/json")
+					router.ServeHTTP(recorder, request)
+					if index == 0 {
+						Expect(recorder.Code).To(Equal(http.StatusOK))
+						var response api.DeviceRegisterRes
+						Expect(json.Unmarshal(recorder.Body.Bytes(), &response)).To(Succeed())
+						Expect(response.Mac).To(Equal("AA:BB:CC:DD:EE:FF"))
+					} else {
+						Expect(recorder.Code).To(Equal(http.StatusConflict))
+					}
+				}
+				var stored models.Device
+				Expect(collDevices.FindOne(ctx, bson.M{"mac": "AA:BB:CC:DD:EE:FF"}).Decode(&stored)).To(Succeed())
+				Expect(stored.Name).To(Equal(stored.Mac))
+			})
 
 			It("should return a success", func() {
 				By("with an existing profile with a valid apiToken")
@@ -233,7 +345,7 @@ var _ = Describe("Register", func() {
 				req := httptest.NewRequest(http.MethodPost, "/admission/register", &buf)
 				req.Header.Add("Content-Type", `application/json`)
 				router.ServeHTTP(recorder, req)
-				Expect(recorder.Code).To(Equal(http.StatusOK))
+				Expect(recorder.Code).To(Equal(http.StatusOK), recorder.Body.String())
 				var device models.Device
 				err = json.Unmarshal(recorder.Body.Bytes(), &device)
 				Expect(err).ShouldNot(HaveOccurred())
@@ -379,6 +491,40 @@ var _ = Describe("Register", func() {
 		})
 
 		When("registering a new sensor", func() {
+			It("registers temperatureStatus with its own UUID and integer spec", func() {
+				err := testutils.InsertOne(ctx, collProfiles, profile)
+				Expect(err).ShouldNot(HaveOccurred())
+				input := api.DeviceRegisterReq{
+					Mac: "11:22:33:44:55:66", Manufacturer: "test", Model: "thermocouple-mcp9601", APIToken: profile.APIToken,
+					Features: []api.FeatureReq{
+						{Type: models.Sensor, Name: "temperature", Enable: true, Order: 1, Unit: "°C", Spec: validTemperatureSpec()},
+						{Type: models.Sensor, Name: "temperatureStatus", Enable: true, Order: 2, Unit: "-",
+							Spec: api.SpecReq{Format: models.Int, Min: floatPtr(0), Max: floatPtr(5), Step: floatPtr(1)}},
+					},
+				}
+				var body bytes.Buffer
+				Expect(json.NewEncoder(&body).Encode(input)).To(Succeed())
+				req := httptest.NewRequest(http.MethodPost, "/admission/register", &body)
+				req.Header.Set("Content-Type", "application/json")
+				recorder := httptest.NewRecorder()
+				router.ServeHTTP(recorder, req)
+				Expect(recorder.Code).To(Equal(http.StatusOK), recorder.Body.String())
+				var response api.DeviceRegisterRes
+				Expect(json.Unmarshal(recorder.Body.Bytes(), &response)).To(Succeed())
+				Expect(response.Features).To(HaveLen(2))
+				status := response.Features[1]
+				Expect(status.Name).To(Equal("temperatureStatus"))
+				Expect(uuid.Validate(status.UUID)).To(Succeed())
+				Expect(status.UUID).NotTo(Equal(response.Features[0].UUID))
+				Expect(status.Spec.Format).To(Equal(models.Int))
+				Expect(*status.Spec.Min).To(Equal(float64(0)))
+				Expect(*status.Spec.Max).To(Equal(float64(5)))
+				Expect(*status.Spec.Step).To(Equal(float64(1)))
+				var stored models.Device
+				Expect(collDevices.FindOne(ctx, bson.M{"uuid": response.UUID}).Decode(&stored)).To(Succeed())
+				Expect(stored.Features[1]).To(Equal(status))
+			})
+
 			It("should return a success", func() {
 				By("with an existing profile with a valid apiToken")
 				err := testutils.InsertOne(ctx, collProfiles, profile)

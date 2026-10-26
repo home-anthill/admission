@@ -84,6 +84,22 @@ See `.env_template` for all variables and defaults.
 8. Insert the device and link it to the profile in a MongoDB transaction.
 9. Return `DeviceRegisterRes` with public fields only.
 
+### Profile device limit
+
+A profile may own at most **100 devices total**, including devices without online
+features. `api/register.go:MaxDevicesPerProfile` defines the registration cap.
+Reject additional registrations with HTTP `409` and
+`{"error":"profile device limit of 100 reached"}` before downstream calls when
+the profile is already full. Re-read the profile and check the limit inside every
+MongoDB transaction attempt before inserting/linking a device; concurrent
+registrations must not exceed the cap. Duplicate MACs retain their existing `409`
+response. Device deletion frees capacity.
+
+This invariant keeps api-server's `GET /api/online` fan-out within alarm-api's
+100-pair `POST /online/bulk` limit. If changing the cap, coordinate admission,
+api-server, and alarm-api code, tests, and agent guidance. No legacy over-limit
+profile handling is required.
+
 ### Feature Specs
 
 Feature requests include `SpecReq`:
@@ -94,6 +110,33 @@ Feature requests include `SpecReq`:
 
 Custom spec validation is registered in `initialization.RegisterRoutes` through
 `validators.RegisterValidations`.
+
+### Shared sensor registration contract
+
+The case-sensitive sensor feature names are: `pm1`, `pm25`, `pm4`, `pm10`,
+`vocIndex`, `noxIndex`, `temperatureStatus`, `temperature`, `humidity`, `light`,
+`motion`, `airquality`, `airpressure`, `iaq`, `voc`, `eco2`, `altitude`, `co2`,
+`level`, `ph`, `online`, and `mode`.
+
+Keep `validators/register_req.go:validateFeatureReq` and its tests aligned with
+`../register/src/models/feature_name.rs` (`FeatureName`, `ALL`, `as_str`, and
+`FromStr`). Any addition, removal, or rename must update both services' code,
+tests, and these contract notes in both `AGENTS.md` files together. This list
+applies only to sensor features; controller names follow the api-devices contract.
+Reject unsupported sensor names before profile lookup or downstream side effects,
+including in mixed controller/sensor requests.
+
+Field-level constraints belong in request struct validation tags, consistent with
+api-server; reserve struct validators for rules depending on other fields.
+Admission requires six colon-separated hexadecimal MAC octets (either case), using
+`required,mac,len=17,contains=:`; the built-in `mac` tag alone also accepts formats
+that register rejects. Model/manufacturer text uses `printascii` plus admission's
+existing length bounds. Keep these restrictions compatible with
+`../register/src/models/inputs.rs`. api-server currently has no MAC request input
+to validate. Admission uppercases validated MACs before duplicate lookup, persistence,
+responses, and downstream calls; register and api-devices also persist uppercase MACs.
+Model must be 2–50 printable ASCII characters; manufacturer must be 3–50.
+Keep these rules aligned across admission, register, api-devices, and esp32-configurator.
 
 ## Key Patterns
 

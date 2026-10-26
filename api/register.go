@@ -13,6 +13,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -25,6 +26,12 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
+
+// MaxDevicesPerProfile matches alarm-api's maximum online bulk request size.
+const MaxDevicesPerProfile = 100
+
+// ErrDeviceLimitReached indicates that a profile cannot register another device.
+var ErrDeviceLimitReached = errors.New("profile device limit of 100 reached")
 
 // SpecListItemReq represents a feature spec list item in a device registration request.
 type SpecListItemReq struct {
@@ -53,9 +60,9 @@ type FeatureReq struct {
 
 // DeviceRegisterReq is the expected JSON body for a device registration request.
 type DeviceRegisterReq struct {
-	Mac          string       `json:"mac" validate:"required,mac"`
-	Manufacturer string       `json:"manufacturer" validate:"required,min=3,max=50"`
-	Model        string       `json:"model" validate:"required,min=2,max=50"`
+	Mac          string       `json:"mac" validate:"required,mac,len=17,contains=:"`
+	Manufacturer string       `json:"manufacturer" validate:"required,min=3,max=50,printascii"`
+	Model        string       `json:"model" validate:"required,min=2,max=50,printascii"`
 	APIToken     string       `json:"apiToken" validate:"required,uuid4"`
 	Features     []FeatureReq `json:"features" validate:"required,max=16,dive"`
 }
@@ -131,6 +138,7 @@ func (handler *Register) PostRegister(c *gin.Context) {
 		return
 	}
 
+	registerBody.Mac = strings.ToUpper(registerBody.Mac)
 	apiTokenHash, err := utils.HashAPIToken(registerBody.APIToken)
 	if err != nil {
 		handler.logger.Errorw("REST - PostRegister - Cannot hash profile apiToken", "error", err)
@@ -171,6 +179,11 @@ func (handler *Register) PostRegister(c *gin.Context) {
 	if !errors.Is(err, mongo.ErrNoDocuments) {
 		handler.logger.Errorw("REST - PostRegister - Cannot query existing device by mac", "error", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Cannot register device"})
+		return
+	}
+
+	if len(profileFound.Devices) >= MaxDevicesPerProfile {
+		c.JSON(http.StatusConflict, gin.H{"error": ErrDeviceLimitReached.Error()})
 		return
 	}
 
@@ -234,6 +247,10 @@ func (handler *Register) PostRegister(c *gin.Context) {
 	// Insert device into admission database
 	errInsDb := handler.insertDevice(ctx, &device, &profileFound)
 	if errInsDb != nil {
+		if errors.Is(errInsDb, ErrDeviceLimitReached) {
+			c.JSON(http.StatusConflict, gin.H{"error": ErrDeviceLimitReached.Error()})
+			return
+		}
 		var wrapped customerrors.ErrorWrapper
 		if errors.As(errInsDb, &wrapped) && wrapped.Code == http.StatusConflict {
 			c.JSON(http.StatusConflict, gin.H{"message": "Already registered"})
@@ -352,6 +369,15 @@ func (handler *Register) insertDevice(ctx context.Context, device *models.Device
 	_, errTrans := dbSession.WithTransaction(ctx, func(sessionCtx context.Context) (any, error) {
 		// Official `mongo-driver` documentation state: "callback may be run
 		// multiple times during WithTransaction due to retry attempts, so it must be idempotent."
+		// Re-read inside every transaction attempt. Concurrent registrations write
+		// the same profile, so a write conflict retries against the updated count.
+		var currentProfile models.Profile
+		if findErr := handler.collProfiles.FindOne(sessionCtx, bson.M{"_id": profile.ID}).Decode(&currentProfile); findErr != nil {
+			return nil, customerrors.Wrap(http.StatusInternalServerError, findErr, "Cannot find profile during registration")
+		}
+		if len(currentProfile.Devices) >= MaxDevicesPerProfile {
+			return nil, ErrDeviceLimitReached
+		}
 
 		// Insert device
 		_, errInsert := handler.collDevices.InsertOne(sessionCtx, device)
