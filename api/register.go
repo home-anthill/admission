@@ -234,9 +234,12 @@ func (handler *Register) PostRegister(c *gin.Context) {
 	if len(sensors) > 0 {
 		errRegister := handler.registerSensorsViaHTTP(&device, sensors, &profileFound, registerBody.APIToken)
 		if errRegister != nil {
-			handler.logger.Errorw("REST - PostRegister - cannot register sensor device via HTTP", "error", errRegister)
-			if re, ok := errRegister.(*customerrors.ErrorWrapper); ok {
-				handler.logger.Errorw("REST - PostRegister - cannot register device", "status", re.Code, "message", re.Message)
+			var wrapped customerrors.ErrorWrapper
+			if errors.As(errRegister, &wrapped) {
+				handler.logger.Errorw("REST - PostRegister - cannot register sensor device via HTTP",
+					"status", wrapped.Code, "message", wrapped.Message, "error", wrapped.Err)
+			} else {
+				handler.logger.Errorw("REST - PostRegister - cannot register sensor device via HTTP", "error", errRegister)
 			}
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Cannot register sensor device"})
 			return

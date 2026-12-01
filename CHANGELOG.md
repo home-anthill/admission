@@ -19,6 +19,7 @@
 ### Chores
 
 - update dependencies
+- improve logging
 
 
 ## 4.0.0
