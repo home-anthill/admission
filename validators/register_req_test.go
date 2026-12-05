@@ -63,3 +63,29 @@ func TestRegistrationDownstreamRestrictions(t *testing.T) {
 		}
 	})
 }
+
+func TestRegistrationFeatureDisplayNames(t *testing.T) {
+	validate := validator.New()
+	RegisterValidations(validate)
+	for _, test := range []struct {
+		label string
+		valid bool
+	}{
+		{"RoomTemperature2", true},
+		{strings.Repeat("a", 20), true},
+		{"", false},
+		{"a", false},
+		{strings.Repeat("a", 21), false},
+		{"Room Temperature", false},
+		{"Room-Temperature", false},
+	} {
+		t.Run(test.label, func(t *testing.T) {
+			request := validRegisterRequest()
+			request.Features[0].DisplayName = &test.label
+			err := validate.Struct(request)
+			if (err == nil) != test.valid {
+				t.Fatalf("validation for %q: %v", test.label, err)
+			}
+		})
+	}
+}

@@ -796,6 +796,7 @@ var _ = Describe("Register", func() {
 				err := testutils.InsertOne(ctx, collProfiles, profile)
 				Expect(err).ShouldNot(HaveOccurred())
 
+				temperatureLabel := "RoomTemperature"
 				features := []api.FeatureReq{
 					{
 						Type:   "controller",
@@ -824,12 +825,13 @@ var _ = Describe("Register", func() {
 						},
 					},
 					{
-						Type:   "sensor",
-						Name:   "temperature",
-						Enable: true,
-						Order:  3,
-						Unit:   "°C",
-						Spec:   validTemperatureSpec(),
+						Type:        "sensor",
+						Name:        "temperature",
+						DisplayName: &temperatureLabel,
+						Enable:      true,
+						Order:       3,
+						Unit:        "°C",
+						Spec:        validTemperatureSpec(),
 					},
 					{
 						Type:   "sensor",
@@ -862,6 +864,12 @@ var _ = Describe("Register", func() {
 				Expect(err).ShouldNot(HaveOccurred())
 				Expect(device.Features).To(HaveLen(len(features)))
 				Expect(device.Features).NotTo(ContainElement(HaveField("Name", "mode")))
+				Expect(device.Features).To(ContainElement(SatisfyAll(HaveField("Name", "temperature"), HaveField("DisplayName", temperatureLabel))))
+				Expect(device.Features).To(ContainElement(SatisfyAll(HaveField("Name", "setpoint"), HaveField("DisplayName", "setpoint"))))
+
+				var stored models.Device
+				Expect(collDevices.FindOne(ctx, bson.M{"uuid": device.UUID}).Decode(&stored)).To(Succeed())
+				Expect(stored.Features).To(Equal(device.Features))
 			})
 
 			It("should admit the mode sensor feature", func() {

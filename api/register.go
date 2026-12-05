@@ -50,12 +50,13 @@ type SpecReq struct {
 
 // FeatureReq represents a single feature in a device registration request.
 type FeatureReq struct {
-	Type   models.Type `json:"type" validate:"required,oneof='controller' 'sensor'"`
-	Name   string      `json:"name" validate:"required,min=2,max=20,alphanum"`
-	Enable bool        `json:"enable" validate:"boolean"`
-	Order  int         `json:"order" validate:"required,gte=1"`
-	Unit   string      `json:"unit" validate:"required,min=1,max=10"`
-	Spec   SpecReq     `json:"spec" validate:"required"`
+	Type        models.Type `json:"type" validate:"required,oneof='controller' 'sensor'"`
+	Name        string      `json:"name" validate:"required,min=2,max=20,alphanum"`
+	DisplayName *string     `json:"displayName,omitempty" validate:"omitempty,min=2,max=20,alphanum"`
+	Enable      bool        `json:"enable" validate:"boolean"`
+	Order       int         `json:"order" validate:"required,gte=1"`
+	Unit        string      `json:"unit" validate:"required,min=1,max=10"`
+	Spec        SpecReq     `json:"spec" validate:"required"`
 }
 
 // DeviceRegisterReq is the expected JSON body for a device registration request.
@@ -199,14 +200,19 @@ func (handler *Register) PostRegister(c *gin.Context) {
 		CreatedAt:    insertDate,
 		ModifiedAt:   insertDate,
 		Features: utils.MapSlice(registerBody.Features, func(fReq FeatureReq) models.Feature {
+			displayName := fReq.Name
+			if fReq.DisplayName != nil {
+				displayName = *fReq.DisplayName
+			}
 			return models.Feature{
-				UUID:   uuid.NewString(),
-				Type:   fReq.Type,
-				Name:   fReq.Name,
-				Enable: fReq.Enable,
-				Order:  fReq.Order,
-				Unit:   fReq.Unit,
-				Spec:   specReqToModel(fReq.Spec),
+				DisplayName: displayName,
+				UUID:        uuid.NewString(),
+				Type:        fReq.Type,
+				Name:        fReq.Name,
+				Enable:      fReq.Enable,
+				Order:       fReq.Order,
+				Unit:        fReq.Unit,
+				Spec:        specReqToModel(fReq.Spec),
 			}
 		}),
 	}

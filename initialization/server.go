@@ -4,6 +4,7 @@ import (
 	"admission/api"
 	"admission/validators"
 	"os"
+	"strings"
 
 	"github.com/gin-contrib/cors"
 	limits "github.com/gin-contrib/size"
@@ -25,6 +26,17 @@ func SetupRouter(logger *zap.SugaredLogger) *gin.Engine {
 
 	// 2. init GIN
 	router := gin.Default()
+	router.RemoteIPHeaders = []string{"X-Forwarded-For"}
+	// Ignore forwarding headers unless the immediate peer is a configured proxy.
+	if err := router.SetTrustedProxies(nil); err != nil {
+		logger.Errorf("Cannot disable Gin trusted proxies: %v", err)
+	}
+	if proxies := strings.Fields(os.Getenv("HTTP_TRUSTED_PROXIES")); len(proxies) > 0 {
+		if err := router.SetTrustedProxies(proxies); err != nil {
+			logger.Errorf("Invalid HTTP_TRUSTED_PROXIES: %v", err)
+			router.ForwardedByClientIP = false
+		}
+	}
 	// 3. apply compression
 	router.Use(gzip.Gzip(gzip.DefaultCompression))
 
@@ -64,8 +76,10 @@ func SetupRouter(logger *zap.SugaredLogger) *gin.Engine {
 func RegisterRoutes(router *gin.Engine, logger *zap.SugaredLogger, validate *validator.Validate, client *mongo.Client) {
 	validators.RegisterValidations(validate)
 	register := api.NewRegister(logger, client, validate)
+	network := api.NewDeviceNetwork(logger, client, validate)
 
 	// public API called by sensors and devices to register themselves
 	router.POST("/admission/register", register.PostRegister)
+	router.PATCH("/admission/devices/:deviceUuid/network", network.Patch)
 	router.GET("/admission/keepalive", api.GetKeepAlive)
 }
