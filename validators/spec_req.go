@@ -12,6 +12,7 @@ import (
 func RegisterValidations(validate *validator.Validate) {
 	validate.RegisterStructValidation(validateSpecReq, api.SpecReq{})
 	validate.RegisterStructValidation(validateFeatureReq, api.FeatureReq{})
+	validate.RegisterStructValidation(validateFeatureChannels, api.DeviceRegisterReq{})
 }
 
 func validateSpecReq(sl validator.StructLevel) {

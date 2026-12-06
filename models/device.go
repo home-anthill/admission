@@ -41,14 +41,15 @@ type Spec struct {
 
 // Feature describes a single capability of a device.
 type Feature struct {
-	DisplayName string `json:"displayName,omitempty" bson:"displayName,omitempty"`
-	UUID        string `json:"uuid" bson:"uuid"`
-	Type        Type   `json:"type" bson:"type"`
-	Name        string `json:"name" bson:"name"`
-	Enable      bool   `json:"enable" bson:"enable"`
-	Order       int    `json:"order" bson:"order"`
-	Unit        string `json:"unit" bson:"unit"`
-	Spec        Spec   `json:"spec" bson:"spec"`
+	Channel     *string `json:"channel,omitempty" bson:"channel,omitempty"`
+	DisplayName string  `json:"displayName,omitempty" bson:"displayName,omitempty"`
+	UUID        string  `json:"uuid" bson:"uuid"`
+	Type        Type    `json:"type" bson:"type"`
+	Name        string  `json:"name" bson:"name"`
+	Enable      bool    `json:"enable" bson:"enable"`
+	Order       int     `json:"order" bson:"order"`
+	Unit        string  `json:"unit" bson:"unit"`
+	Spec        Spec    `json:"spec" bson:"spec"`
 }
 
 // Device represents a registered IoT device with its features and metadata.

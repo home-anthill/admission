@@ -797,6 +797,7 @@ var _ = Describe("Register", func() {
 				Expect(err).ShouldNot(HaveOccurred())
 
 				temperatureLabel := "RoomTemperature"
+				temperatureChannel := "roomTemperature"
 				features := []api.FeatureReq{
 					{
 						Type:   "controller",
@@ -828,6 +829,7 @@ var _ = Describe("Register", func() {
 						Type:        "sensor",
 						Name:        "temperature",
 						DisplayName: &temperatureLabel,
+						Channel:     &temperatureChannel,
 						Enable:      true,
 						Order:       3,
 						Unit:        "°C",
@@ -864,7 +866,7 @@ var _ = Describe("Register", func() {
 				Expect(err).ShouldNot(HaveOccurred())
 				Expect(device.Features).To(HaveLen(len(features)))
 				Expect(device.Features).NotTo(ContainElement(HaveField("Name", "mode")))
-				Expect(device.Features).To(ContainElement(SatisfyAll(HaveField("Name", "temperature"), HaveField("DisplayName", temperatureLabel))))
+				Expect(device.Features).To(ContainElement(SatisfyAll(HaveField("Name", "temperature"), HaveField("DisplayName", temperatureLabel), HaveField("Channel", HaveValue(Equal(temperatureChannel))))))
 				Expect(device.Features).To(ContainElement(SatisfyAll(HaveField("Name", "setpoint"), HaveField("DisplayName", "setpoint"))))
 
 				var stored models.Device

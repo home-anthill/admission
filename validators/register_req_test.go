@@ -89,3 +89,22 @@ func TestRegistrationFeatureDisplayNames(t *testing.T) {
 		})
 	}
 }
+
+func TestRegistrationFeatureChannels(t *testing.T) {
+	validate := validator.New()
+	RegisterValidations(validate)
+	request := validRegisterRequest()
+	ambient, external := "sht45Temperature", "externalTemperature"
+	request.Features[0].Channel = &ambient
+	second := request.Features[0]
+	second.Channel = &external
+	request.Features = append(request.Features, second)
+	if err := validate.Struct(request); err != nil {
+		t.Fatalf("same-name features with separate channels rejected: %v", err)
+	}
+
+	request.Features[1].Channel = &ambient
+	if err := validate.Struct(request); err == nil {
+		t.Fatal("duplicate channel accepted")
+	}
+}

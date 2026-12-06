@@ -50,6 +50,7 @@ type SpecReq struct {
 
 // FeatureReq represents a single feature in a device registration request.
 type FeatureReq struct {
+	Channel     *string     `json:"channel,omitempty" validate:"omitempty,min=2,max=32,alphanum"`
 	Type        models.Type `json:"type" validate:"required,oneof='controller' 'sensor'"`
 	Name        string      `json:"name" validate:"required,min=2,max=20,alphanum"`
 	DisplayName *string     `json:"displayName,omitempty" validate:"omitempty,min=2,max=20,alphanum"`
@@ -206,6 +207,7 @@ func (handler *Register) PostRegister(c *gin.Context) {
 			}
 			return models.Feature{
 				DisplayName: displayName,
+				Channel:     fReq.Channel,
 				UUID:        uuid.NewString(),
 				Type:        fReq.Type,
 				Name:        fReq.Name,

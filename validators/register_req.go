@@ -26,3 +26,19 @@ func validateFeatureReq(sl validator.StructLevel) {
 		sl.ReportError(feature.Name, "name", "Name", "sensor_name", "")
 	}
 }
+
+func validateFeatureChannels(sl validator.StructLevel) {
+	request := sl.Current().Interface().(api.DeviceRegisterReq)
+	channels := make(map[string]struct{}, len(request.Features))
+	for _, feature := range request.Features {
+		if feature.Channel == nil {
+			continue
+		}
+		channel := *feature.Channel
+		if _, exists := channels[channel]; exists {
+			sl.ReportError(request.Features, "features", "Features", "unique_channel", "")
+			return
+		}
+		channels[channel] = struct{}{}
+	}
+}
