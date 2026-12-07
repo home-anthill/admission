@@ -27,10 +27,23 @@ func validateFeatureReq(sl validator.StructLevel) {
 	}
 }
 
-func validateFeatureChannels(sl validator.StructLevel) {
+func validateRegistrationFeatures(sl validator.StructLevel) {
 	request := sl.Current().Interface().(api.DeviceRegisterReq)
 	channels := make(map[string]struct{}, len(request.Features))
+	hasOnline := false
 	for _, feature := range request.Features {
+		// a device can register only one "online" feature with exactly "online" channel
+		if feature.Name == "online" {
+			if hasOnline {
+				sl.ReportError(request.Features, "features", "Features", "unique_online", "")
+				return
+			}
+			hasOnline = true
+			if feature.Channel == nil || *feature.Channel != "online" {
+				sl.ReportError(request.Features, "features", "Features", "online_channel", "")
+				return
+			}
+		}
 		if feature.Channel == nil {
 			continue
 		}

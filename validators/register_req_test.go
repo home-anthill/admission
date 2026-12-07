@@ -49,6 +49,9 @@ func TestRegistrationDownstreamRestrictions(t *testing.T) {
 		t.Run("supported/"+name, func(t *testing.T) {
 			request := validRegisterRequest()
 			request.Features[0].Name = name
+			if name == "online" {
+				request.Features[0].Channel = &name
+			}
 			if err := validate.Struct(request); err != nil {
 				t.Fatal(err)
 			}
@@ -94,7 +97,8 @@ func TestRegistrationFeatureChannels(t *testing.T) {
 	validate := validator.New()
 	RegisterValidations(validate)
 	request := validRegisterRequest()
-	ambient, external := "sht45Temperature", "externalTemperature"
+	ambient := "ambientTemperature"
+	external := "externalTemperature"
 	request.Features[0].Channel = &ambient
 	second := request.Features[0]
 	second.Channel = &external
@@ -106,5 +110,43 @@ func TestRegistrationFeatureChannels(t *testing.T) {
 	request.Features[1].Channel = &ambient
 	if err := validate.Struct(request); err == nil {
 		t.Fatal("duplicate channel accepted")
+	}
+}
+
+func TestRegistrationRejectsMultipleOnlineFeatures(t *testing.T) {
+	validate := validator.New()
+	RegisterValidations(validate)
+	request := validRegisterRequest()
+	request.Features[0].Name = "online"
+	firstChannel := "online"
+	request.Features[0].Channel = &firstChannel
+	if err := validate.Struct(request); err != nil {
+		t.Fatalf("single online feature rejected: %v", err)
+	}
+
+	duplicate := request.Features[0]
+	duplicate.Order = 2
+	duplicate.Enable = false
+	request.Features = append(request.Features, duplicate)
+	err := validate.Struct(request)
+	validationErrors, ok := err.(validator.ValidationErrors)
+	if !ok || len(validationErrors) != 1 || validationErrors[0].Tag() != "unique_online" {
+		t.Fatalf("expected duplicate online error, got %v", err)
+	}
+}
+
+func TestRegistrationOnlineRequiresOnlineChannel(t *testing.T) {
+	validate := validator.New()
+	RegisterValidations(validate)
+	wrong := "heartbeat"
+	for _, channel := range []*string{nil, &wrong} {
+		request := validRegisterRequest()
+		request.Features[0].Name = "online"
+		request.Features[0].Channel = channel
+		err := validate.Struct(request)
+		validationErrors, ok := err.(validator.ValidationErrors)
+		if !ok || len(validationErrors) != 1 || validationErrors[0].Tag() != "online_channel" {
+			t.Fatalf("expected online channel error, got %v", err)
+		}
 	}
 }

@@ -32,6 +32,7 @@ func TestInvalidRegistrationRejectedBeforeDependencies(t *testing.T) {
 	router := gin.New()
 	initialization.RegisterRoutes(router, zap.NewNop().Sugar(), validator.New(), client)
 	for _, tt := range []struct{ name, field, value string }{
+		{"duplicate online", "duplicateOnline", ""},
 		{"unknown sensor", "sensorName", "unknownSensor"},
 		{"wrong sensor case", "sensorName", "Temperature"},
 		{"alternate MAC", "mac", "AA-BB-CC-DD-EE-FF"},
@@ -44,10 +45,13 @@ func TestInvalidRegistrationRejectedBeforeDependencies(t *testing.T) {
 				"apiToken": "473a4861-632b-4915-b01e-cf1d418966c6",
 				"features": []any{
 					map[string]any{"type": "controller", "name": "on", "enable": true, "order": 1, "unit": "-", "spec": map[string]any{"format": "bool"}},
-					map[string]any{"type": "sensor", "name": "online", "enable": true, "order": 2, "unit": "-", "spec": map[string]any{"format": "bool"}},
+					map[string]any{"type": "sensor", "name": "online", "channel": "online", "enable": true, "order": 2, "unit": "-", "spec": map[string]any{"format": "bool"}},
 				},
 			}
-			if tt.field == "sensorName" {
+			if tt.field == "duplicateOnline" {
+				features := payload["features"].([]any)
+				payload["features"] = append(features, features[1])
+			} else if tt.field == "sensorName" {
 				payload["features"].([]any)[1].(map[string]any)["name"] = tt.value
 			} else {
 				payload[tt.field] = tt.value

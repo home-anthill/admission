@@ -31,6 +31,8 @@ import (
 	"google.golang.org/grpc"
 )
 
+var onlineChannel = "online"
+
 var dbGithubUserTestmock = models.GitHub{
 	ID:        123456,
 	Login:     "Test",
@@ -836,12 +838,13 @@ var _ = Describe("Register", func() {
 						Spec:        validTemperatureSpec(),
 					},
 					{
-						Type:   "sensor",
-						Name:   "online",
-						Enable: true,
-						Order:  4,
-						Unit:   "-",
-						Spec:   validBoolSpec(),
+						Type:    "sensor",
+						Name:    "online",
+						Channel: &onlineChannel,
+						Enable:  true,
+						Order:   4,
+						Unit:    "-",
+						Spec:    validBoolSpec(),
 					},
 				}
 				thermostatRegisterReq := api.DeviceRegisterReq{
@@ -923,12 +926,13 @@ var _ = Describe("Register", func() {
 						Spec:   validThermostatModeSpec(),
 					},
 					{
-						Type:   "sensor",
-						Name:   "online",
-						Enable: true,
-						Order:  5,
-						Unit:   "-",
-						Spec:   validBoolSpec(),
+						Type:    "sensor",
+						Name:    "online",
+						Channel: &onlineChannel,
+						Enable:  true,
+						Order:   5,
+						Unit:    "-",
+						Spec:    validBoolSpec(),
 					},
 				}
 				thermostatRegisterReq := api.DeviceRegisterReq{
