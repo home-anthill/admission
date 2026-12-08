@@ -4,6 +4,7 @@ import (
 	"admission/db"
 	"admission/initialization"
 	"admission/utils"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,19 +48,20 @@ var _ = Describe("Device network updates", func() {
 			Expect(deleteErr).NotTo(HaveOccurred())
 		})
 
-		patch := func(target, credential, peer, body string) int {
+		patch := func(target, peer, body string) int {
 			req := httptest.NewRequest(http.MethodPatch, "/admission/devices/"+target+"/network", strings.NewReader(body))
 			req.RemoteAddr = peer
-			req.Header.Set("Authorization", "Bearer "+credential)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("X-Forwarded-For", "1.1.1.1")
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, req)
 			return response.Code
 		}
-		Expect(patch(deviceUUID, uuid.NewString(), "10.4.0.2:3000", "{}")).To(Equal(http.StatusUnauthorized))
-		Expect(patch(uuid.NewString(), token, "10.4.0.2:3000", "{}")).To(Equal(http.StatusNotFound))
-		Expect(patch(deviceUUID, token, "10.4.0.9:3000", `{"lanIp":"192.168.1.20"}`)).To(Equal(http.StatusNoContent))
+		Expect(patch(deviceUUID, "10.4.0.2:3000", `{}`)).To(Equal(http.StatusUnauthorized))
+		Expect(patch(deviceUUID, "10.4.0.2:3000", `{"apiToken":"invalid"}`)).To(Equal(http.StatusUnauthorized))
+		Expect(patch(deviceUUID, "10.4.0.2:3000", fmt.Sprintf(`{"apiToken":%q}`, uuid.NewString()))).To(Equal(http.StatusUnauthorized))
+		Expect(patch(uuid.NewString(), "10.4.0.2:3000", fmt.Sprintf(`{"apiToken":%q}`, token))).To(Equal(http.StatusNotFound))
+		Expect(patch(deviceUUID, "10.4.0.9:3000", fmt.Sprintf(`{"apiToken":%q,"lanIp":"192.168.1.20"}`, token))).To(Equal(http.StatusNoContent))
 
 		var device struct {
 			LANIP             string    `bson:"lanIp"`
@@ -74,7 +76,7 @@ var _ = Describe("Device network updates", func() {
 		Expect(device.PublicIPUpdatedAt).To(BeTemporally("==", originalDate))
 
 		lanUpdatedAt := device.LANIPUpdatedAt
-		Expect(patch(deviceUUID, token, "10.4.0.2:3000", "{}")).To(Equal(http.StatusNoContent))
+		Expect(patch(deviceUUID, "10.4.0.2:3000", fmt.Sprintf(`{"apiToken":%q}`, token))).To(Equal(http.StatusNoContent))
 		Expect(collections.Devices.FindOne(ctx, bson.M{"_id": deviceID}).Decode(&device)).To(Succeed())
 		Expect(device.PublicIP).To(Equal("1.1.1.1"))
 		Expect(device.PublicIPUpdatedAt).To(BeTemporally(">", originalDate))

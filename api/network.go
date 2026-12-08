@@ -7,7 +7,6 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
@@ -37,12 +36,20 @@ func (h *DeviceNetwork) Patch(c *gin.Context) {
 		return
 	}
 
-	scheme, token, hasToken := strings.Cut(c.GetHeader("Authorization"), " ")
-	if !hasToken || !strings.EqualFold(scheme, "Bearer") || h.validate.Var(token, "required,uuid4") != nil {
+	var input struct {
+		APIToken string  `json:"apiToken"`
+		LANIP    *string `json:"lanIp"`
+	}
+	if bindErr := c.ShouldBindJSON(&input); bindErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid network update"})
+		return
+	}
+
+	if err := h.validate.Var(input.APIToken, "required,uuid4"); err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid API token"})
 		return
 	}
-	tokenHash, err := utils.HashAPIToken(token)
+	tokenHash, err := utils.HashAPIToken(input.APIToken)
 	if err != nil {
 		h.logger.Error("Device network update: cannot hash API token")
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "cannot update device network"})
@@ -59,14 +66,6 @@ func (h *DeviceNetwork) Patch(c *gin.Context) {
 	if err != nil {
 		h.logger.Errorf("Device network update: profile lookup failed: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "cannot update device network"})
-		return
-	}
-
-	var input struct {
-		LANIP *string `json:"lanIp"`
-	}
-	if bindErr := c.ShouldBindJSON(&input); bindErr != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid network update"})
 		return
 	}
 

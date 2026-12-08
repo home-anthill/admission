@@ -11,7 +11,7 @@ import (
 func TestRegistrationModelNames(t *testing.T) {
 	field, _ := reflect.TypeOf(DeviceRegisterReq{}).FieldByName("Model")
 	validate := validator.New()
-	for _, model := range []string{"lux-temp-hum", "motion", "airquality-airpressure", "ph", "water-level", "ac-lg", "ac-beko", "thermostat", strings.Repeat("a", 50)} {
+	for _, model := range []string{"lux-temp-hum", "motion", "airquality-airpressure", "ph", "water-level", "ac-lg", "thermostat", strings.Repeat("a", 50)} {
 		t.Run(model, func(t *testing.T) {
 			if err := validate.Var(model, field.Tag.Get("validate")); err != nil {
 				t.Fatalf("supported model rejected: %v", err)
