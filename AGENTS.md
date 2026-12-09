@@ -120,7 +120,7 @@ Custom spec validation is registered in `initialization.RegisterRoutes` through
 The case-sensitive sensor feature names are: `pm1`, `pm25`, `pm4`, `pm10`,
 `vocIndex`, `noxIndex`, `temperatureStatus`, `temperature`, `humidity`, `light`,
 `motion`, `airquality`, `airpressure`, `iaq`, `voc`, `eco2`, `altitude`, `co2`,
-`level`, `ph`, `online`, and `mode`.
+`level`, `ph`, `online`, `mode`, and `irCapture`.
 
 Keep `validators/register_req.go:validateFeatureReq` and its tests aligned with
 `../register/src/models/feature_name.rs` (`FeatureName`, `ALL`, `as_str`, and

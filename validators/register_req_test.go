@@ -45,7 +45,7 @@ func TestRegistrationDownstreamRestrictions(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range strings.Fields("pm1 pm25 pm4 pm10 vocIndex noxIndex temperatureStatus temperature humidity light motion airquality airpressure iaq voc eco2 altitude co2 level ph online mode") {
+	for _, name := range strings.Fields("pm1 pm25 pm4 pm10 vocIndex noxIndex temperatureStatus temperature humidity light motion airquality airpressure iaq voc eco2 altitude co2 level ph online mode irCapture") {
 		t.Run("supported/"+name, func(t *testing.T) {
 			request := validRegisterRequest()
 			request.Features[0].Name = name

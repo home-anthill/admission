@@ -20,7 +20,7 @@ func validateFeatureReq(sl validator.StructLevel) {
 	case "pm1", "pm25", "pm4", "pm10", "vocIndex", "noxIndex",
 		"temperatureStatus", "temperature", "humidity", "light", "motion",
 		"airquality", "airpressure", "iaq", "voc", "eco2", "altitude", "co2",
-		"level", "ph", "online", "mode":
+		"level", "ph", "online", "mode", "irCapture":
 		return
 	default:
 		sl.ReportError(feature.Name, "name", "Name", "sensor_name", "")
