@@ -69,8 +69,8 @@ func ensureIndexes(ctx context.Context, client *mongo.Client) error {
 		return err
 	}
 	if _, err := collections.Devices.Indexes().CreateOne(ctx, mongo.IndexModel{
-		Keys:    bson.D{{Key: "mac", Value: 1}},
-		Options: options.Index().SetName("devices_mac_unique").SetUnique(true),
+		Keys:    bson.D{{Key: "profileOwnerId", Value: 1}, {Key: "mac", Value: 1}},
+		Options: options.Index().SetName("devices_profile_mac_unique").SetUnique(true),
 	}); err != nil {
 		return err
 	}

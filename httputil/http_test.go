@@ -1,6 +1,7 @@
 package httputil
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -16,7 +17,7 @@ func TestGetReturnsStatusAndBody(t *testing.T) {
 	}))
 	defer server.Close()
 
-	statusCode, body, err := Get(server.URL)
+	statusCode, body, err := Get(context.Background(), server.URL)
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
 	}
@@ -34,7 +35,7 @@ func TestGetCapsResponseBody(t *testing.T) {
 	}))
 	defer server.Close()
 
-	statusCode, body, err := Get(server.URL)
+	statusCode, body, err := Get(context.Background(), server.URL)
 	if err != nil {
 		t.Fatalf("Get() error = %v", err)
 	}
@@ -47,7 +48,7 @@ func TestGetCapsResponseBody(t *testing.T) {
 }
 
 func TestGetReturnsWrappedErrorWhenRequestFails(t *testing.T) {
-	statusCode, body, err := Get("://bad-url")
+	statusCode, body, err := Get(context.Background(), "://bad-url")
 	if err == nil {
 		t.Fatal("Get() error = nil, want error")
 	}
@@ -69,7 +70,7 @@ func TestGetReturnsWrappedErrorWhenBodyReadFails(t *testing.T) {
 		}),
 	})
 
-	statusCode, body, err := Get("http://example.test")
+	statusCode, body, err := Get(context.Background(), "http://example.test")
 
 	if err == nil {
 		t.Fatal("Get() error = nil, want error")
@@ -89,7 +90,7 @@ func TestPostReturnsStatusAndBody(t *testing.T) {
 	}))
 	defer server.Close()
 
-	statusCode, body, err := Post(server.URL, []byte(`{"ok":true}`))
+	statusCode, body, err := Post(context.Background(), server.URL, []byte(`{"ok":true}`))
 	if err != nil {
 		t.Fatalf("Post() error = %v", err)
 	}
@@ -107,7 +108,7 @@ func TestPostCapsResponseBody(t *testing.T) {
 	}))
 	defer server.Close()
 
-	statusCode, body, err := Post(server.URL, []byte(`{}`))
+	statusCode, body, err := Post(context.Background(), server.URL, []byte(`{}`))
 	if err != nil {
 		t.Fatalf("Post() error = %v", err)
 	}
@@ -120,7 +121,7 @@ func TestPostCapsResponseBody(t *testing.T) {
 }
 
 func TestPostReturnsWrappedErrorWhenRequestFails(t *testing.T) {
-	statusCode, body, err := Post("://bad-url", []byte(`{}`))
+	statusCode, body, err := Post(context.Background(), "://bad-url", []byte(`{}`))
 	if err == nil {
 		t.Fatal("Post() error = nil, want error")
 	}
@@ -142,7 +143,7 @@ func TestPostReturnsWrappedErrorWhenBodyReadFails(t *testing.T) {
 		}),
 	})
 
-	statusCode, body, err := Post("http://example.test", []byte(`{}`))
+	statusCode, body, err := Post(context.Background(), "http://example.test", []byte(`{}`))
 
 	if err == nil {
 		t.Fatal("Post() error = nil, want error")

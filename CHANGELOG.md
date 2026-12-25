@@ -4,6 +4,7 @@
 
 ### Features
 
+- Scope MAC uniqueness to the owning profile.
 - Require the online feature to register with the online channel and reject registration requests with more than one online feature per device.
 - Accept, persist, and return optional per-device feature channels, rejecting duplicate channel IDs.
 - Persist optional registration feature display names, using the canonical name when omitted.

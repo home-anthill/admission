@@ -3,6 +3,7 @@ package httputil
 import (
 	"admission/customerrors"
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"time"
@@ -15,8 +16,12 @@ var httpClient = &http.Client{
 const maxResponseBodyBytes = 64 * 1024
 
 // Get performs an HTTP GET request with a timeout.
-func Get(url string) (int, string, error) {
-	response, err := httpClient.Get(url)
+func Get(ctx context.Context, url string) (int, string, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return -1, "", err
+	}
+	response, err := httpClient.Do(request)
 	if err != nil {
 		return -1, "", customerrors.Wrap(http.StatusInternalServerError, err, "Cannot call HTTP GET API of the remote service")
 	}
@@ -29,9 +34,14 @@ func Get(url string) (int, string, error) {
 }
 
 // Post performs an HTTP POST request with a timeout.
-func Post(url string, payloadJSON []byte) (int, string, error) {
+func Post(ctx context.Context, url string, payloadJSON []byte) (int, string, error) {
 	payloadBody := bytes.NewBuffer(payloadJSON)
-	response, err := httpClient.Post(url, "application/json", payloadBody)
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, url, payloadBody)
+	if err != nil {
+		return -1, "", err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := httpClient.Do(request)
 	if err != nil {
 		return -1, "", customerrors.Wrap(http.StatusInternalServerError, err, "Cannot call HTTP POST API of the remote service")
 	}

@@ -164,17 +164,14 @@ func (handler *Register) PostRegister(c *gin.Context) {
 		return
 	}
 
-	// search and skip db add if device already exists
-	var device models.Device
+	// Scope MAC uniqueness to the authenticated profile so one profile
+	// cannot prevent another profile from enrolling the same MAC.
 	err = handler.collDevices.FindOne(ctx, bson.M{
-		"mac": registerBody.Mac,
-	}).Decode(&device)
+		"profileOwnerId": profileFound.ID,
+		"mac":            registerBody.Mac,
+	}).Err()
 	if err == nil {
-		if profileOwnsDevice(&profileFound, device.ID) {
-			handler.logger.Info("REST - PostRegister - Device already registered for this profile")
-		} else {
-			handler.logger.Warn("REST - PostRegister - Device already registered for another profile")
-		}
+		handler.logger.Info("REST - PostRegister - Device already registered for this profile")
 		c.JSON(http.StatusConflict, gin.H{"message": "Already registered"})
 		return
 	}
@@ -190,10 +187,11 @@ func (handler *Register) PostRegister(c *gin.Context) {
 	}
 
 	insertDate := time.Now()
-	device = models.Device{
-		ID:   bson.NewObjectID(),
-		UUID: uuid.NewString(),
-		Mac:  registerBody.Mac,
+	device := models.Device{
+		ProfileOwnerID: profileFound.ID,
+		ID:             bson.NewObjectID(),
+		UUID:           uuid.NewString(),
+		Mac:            registerBody.Mac,
 		// init by default Name with MAC address
 		Name:         registerBody.Mac,
 		Manufacturer: registerBody.Manufacturer,
@@ -240,7 +238,7 @@ func (handler *Register) PostRegister(c *gin.Context) {
 
 	// register sensors via REST
 	if len(sensors) > 0 {
-		errRegister := handler.registerSensorsViaHTTP(&device, sensors, &profileFound, registerBody.APIToken)
+		errRegister := handler.registerSensorsViaHTTP(ctx, &device, sensors, &profileFound, registerBody.APIToken)
 		if errRegister != nil {
 			var wrapped customerrors.ErrorWrapper
 			if errors.As(errRegister, &wrapped) {
@@ -281,10 +279,9 @@ func (handler *Register) PostRegister(c *gin.Context) {
 	})
 }
 
-func (handler *Register) registerSensorsViaHTTP(device *models.Device, sensorFeatures []models.Feature, profileFound *models.Profile, apiToken string) error {
+func (handler *Register) registerSensorsViaHTTP(ctx context.Context, device *models.Device, sensorFeatures []models.Feature, profileFound *models.Profile, apiToken string) error {
 	// check if service is available calling keep-alive
-	// TODO remove this in a production code
-	statusCode, _, keepAliveErr := httputil.Get(handler.keepAliveSensorURL)
+	statusCode, _, keepAliveErr := httputil.Get(ctx, handler.keepAliveSensorURL)
 	if keepAliveErr != nil {
 		return customerrors.Wrap(http.StatusInternalServerError, keepAliveErr, "Cannot call keepAlive of remote register service")
 	}
@@ -307,7 +304,7 @@ func (handler *Register) registerSensorsViaHTTP(device *models.Device, sensorFea
 			return customerrors.Wrap(http.StatusInternalServerError, err, "Cannot create payload to register sensor service")
 		}
 		// do the real call to the remote registration service
-		sc, _, err := httputil.Post(handler.registerSensorURL+feature.Name, payloadJSON)
+		sc, _, err := httputil.Post(ctx, handler.registerSensorURL+feature.Name, payloadJSON)
 		if err != nil {
 			return customerrors.Wrap(http.StatusInternalServerError, err, "Cannot register sensor device feature "+feature.Name)
 		}
@@ -432,13 +429,4 @@ func specReqToModel(spec SpecReq) models.Spec {
 		})
 	}
 	return modelSpec
-}
-
-func profileOwnsDevice(profile *models.Profile, deviceID bson.ObjectID) bool {
-	for _, profileDeviceID := range profile.Devices {
-		if profileDeviceID == deviceID {
-			return true
-		}
-	}
-	return false
 }

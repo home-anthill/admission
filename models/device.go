@@ -54,6 +54,7 @@ type Feature struct {
 
 // Device represents a registered IoT device with its features and metadata.
 type Device struct {
+	ProfileOwnerID bson.ObjectID `json:"-" bson:"profileOwnerId"`
 	//swagger:ignore
 	ID           bson.ObjectID `json:"id" bson:"_id"`
 	UUID         string        `json:"uuid" bson:"uuid"`

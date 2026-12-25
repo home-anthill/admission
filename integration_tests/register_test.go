@@ -288,6 +288,38 @@ var _ = Describe("Register", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(count).To(Equal(int64(1)))
 			})
+			It("stores only one enrollment for concurrent requests with the same MAC", func() {
+				seedProfile(0)
+				arrivals := make(chan struct{}, 2)
+				barrier := make(chan struct{})
+				grpcStub.arrivals = arrivals
+				grpcStub.barrier = barrier
+				DeferCleanup(func() {
+					select {
+					case <-barrier:
+					default:
+						close(barrier)
+					}
+				})
+				const mac = "AA:BB:CC:DD:EE:01"
+				responses := make(chan int, 2)
+				for range 2 {
+					go func() { defer GinkgoRecover(); responses <- requestDevice(mac).Code }()
+				}
+				Eventually(arrivals, 3*time.Second).Should(Receive())
+				Eventually(arrivals, 3*time.Second).Should(Receive())
+				close(barrier)
+				codes := make([]int, 0, 2)
+				for range 2 {
+					var code int
+					Eventually(responses, 10*time.Second).Should(Receive(&code))
+					codes = append(codes, code)
+				}
+				Expect(codes).To(ConsistOf(http.StatusOK, http.StatusConflict))
+				count, err := collDevices.CountDocuments(ctx, bson.M{"profileOwnerId": profile.ID, "mac": mac})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(count).To(Equal(int64(1)))
+			})
 		})
 		When("registering a new device", func() {
 			It("should uppercase MAC addresses before storage and duplicate detection", func() {
@@ -433,7 +465,7 @@ var _ = Describe("Register", func() {
 				Expect(recorder.Body.String()).To(Equal(`{"message":"Already registered"}`))
 			})
 
-			It("should not attach an already registered device to another profile", func() {
+			It("enrolls the same MAC independently under a second profile", func() {
 				By("with two existing profiles")
 				err := testutils.InsertOne(ctx, collProfiles, profile)
 				Expect(err).ShouldNot(HaveOccurred())
@@ -473,6 +505,8 @@ var _ = Describe("Register", func() {
 				req.Header.Add("Content-Type", `application/json`)
 				router.ServeHTTP(recorder, req)
 				Expect(recorder.Code).To(Equal(http.StatusOK))
+				var firstEnrollment api.DeviceRegisterRes
+				Expect(json.Unmarshal(recorder.Body.Bytes(), &firstEnrollment)).To(Succeed())
 
 				deviceRegisterReq.APIToken = otherProfile.APIToken
 				var buf2 bytes.Buffer
@@ -482,13 +516,16 @@ var _ = Describe("Register", func() {
 				req = httptest.NewRequest(http.MethodPost, "/admission/register", &buf2)
 				req.Header.Add("Content-Type", `application/json`)
 				router.ServeHTTP(recorder, req)
-				Expect(recorder.Code).To(Equal(http.StatusConflict))
-				Expect(recorder.Body.String()).To(Equal(`{"message":"Already registered"}`))
+				Expect(recorder.Code).To(Equal(http.StatusOK))
+				var secondEnrollment api.DeviceRegisterRes
+				Expect(json.Unmarshal(recorder.Body.Bytes(), &secondEnrollment)).To(Succeed())
+				Expect(secondEnrollment.UUID).NotTo(Equal(firstEnrollment.UUID))
+				Expect(secondEnrollment.Features[0].UUID).NotTo(Equal(firstEnrollment.Features[0].UUID))
 
 				var dbOtherProfile models.Profile
 				err = collProfiles.FindOne(ctx, bson.M{"_id": otherProfile.ID}).Decode(&dbOtherProfile)
 				Expect(err).ShouldNot(HaveOccurred())
-				Expect(dbOtherProfile.Devices).To(BeEmpty())
+				Expect(dbOtherProfile.Devices).To(HaveLen(1))
 			})
 		})
 

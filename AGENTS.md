@@ -81,7 +81,7 @@ See `.env_template` for all variables and defaults.
 1. Bind and validate `DeviceRegisterReq`, including feature and spec rules.
 2. Hash the supplied `apiToken` with `API_TOKEN_HASH_SECRET`.
 3. Find the owning profile by `profiles.apiTokenHash`.
-4. Check for an existing device by MAC before downstream side effects; duplicate MACs return `409`.
+4. Check for an existing device by normalized MAC within the authenticated profile. A match returns `409` before downstream calls.
 5. Build a `models.Device` with generated device/feature UUIDs and default `Name` set to the MAC address.
 6. Call downstream gRPC `Registration.Register()` for controller features.
 7. Call the HTTP sensor registration service for sensor features.
@@ -153,8 +153,8 @@ Keep these rules aligned across admission, register, api-devices, and esp32-conf
 - **HTTP**: sensor registration uses shared helpers with timeout and capped response reads.
 - **Profile API token lookup**: raw `apiToken` values are never queried directly. Hash with `API_TOKEN_HASH_SECRET` and query `profiles.apiTokenHash`; the secret must match `api-server`.
 - **Feature fan-out limit**: `DeviceRegisterReq.Features` is capped at 16 before profile lookup or downstream calls.
-- **MongoDB indexes**: startup creates unique indexes for `profiles.apiTokenHash` and `devices.mac`. Existing duplicate production data must be cleaned before rollout.
-- **Duplicate registration**: duplicate MAC registration returns `409` before downstream calls. If the MAC belongs to another profile, the response remains generic and the device is not attached to the requester.
+- **MongoDB indexes**: startup creates unique indexes for `profiles.apiTokenHash` and `devices.(profileOwnerId, mac)`.
+- **Duplicate registration**: a duplicate MAC in the same profile returns `409`. Different profiles can enroll the same MAC independently.
 
 ## Recent Changes
 
